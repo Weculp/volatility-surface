@@ -1,4 +1,4 @@
-app = "vol-surface-api"
+app = "vol-surface-api-weculp"
 primary_region = "iad"
 
 [build]
