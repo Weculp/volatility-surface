@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="api-base" content="" />
+<title>Volatility Surface · Vikalp Thukral</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --accent: #5eead4;
+    --accent-2: #38bdf8;
+    --accent-glow: rgba(94, 234, 212, 0.45);
+    --accent-soft: rgba(94, 234, 212, 0.18);
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #060910;
+    --bg-grad-1: rgba(56, 189, 248, 0.10);
+    --bg-grad-2: rgba(94, 234, 212, 0.08);
+    --grid-line: rgba(255, 255, 255, 0.018);
+    --text: #d6e1f2;
+    --text-dim: #94a3b8;
+    --text-faint: #64748b;
+    --glass-bg: rgba(15, 22, 35, 0.55);
+    --glass-border: rgba(94, 234, 212, 0.10);
+    --glass-border-hover: rgba(94, 234, 212, 0.22);
+    --input-bg: rgba(6, 10, 18, 0.85);
+    --input-border: rgba(96, 165, 250, 0.25);
+    --header-border: rgba(255, 255, 255, 0.05);
+    --plotly-axis: #94a3b8;
+    --plotly-axis-title: #cbd5e1;
+    --plotly-grid: rgba(148, 163, 184, 0.12);
+    --plotly-zero: rgba(148, 163, 184, 0.20);
+    --shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
+    --pill-bg: rgba(96, 165, 250, 0.07);
+    --pill-border: rgba(96, 165, 250, 0.18);
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f1f5f9;
+    --bg-grad-1: rgba(56, 189, 248, 0.18);
+    --bg-grad-2: rgba(94, 234, 212, 0.18);
+    --grid-line: rgba(15, 23, 42, 0.04);
+    --text: #0f172a;
+    --text-dim: #475569;
+    --text-faint: #94a3b8;
+    --glass-bg: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(15, 23, 42, 0.08);
+    --glass-border-hover: rgba(15, 23, 42, 0.16);
+    --input-bg: rgba(255, 255, 255, 0.92);
+    --input-border: rgba(15, 23, 42, 0.12);
+    --header-border: rgba(15, 23, 42, 0.08);
+    --plotly-axis: #475569;
+    --plotly-axis-title: #1e293b;
+    --plotly-grid: rgba(15, 23, 42, 0.10);
+    --plotly-zero: rgba(15, 23, 42, 0.18);
+    --shadow: 0 8px 32px rgba(15, 23, 42, 0.10);
+    --pill-bg: rgba(15, 23, 42, 0.04);
+    --pill-border: rgba(15, 23, 42, 0.10);
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, sans-serif;
+    transition: background 0.4s ease, color 0.4s ease;
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+  .glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px) saturate(150%);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+    transition: border-color 0.25s ease, background 0.4s ease;
+  }
+  .glass:hover { border-color: var(--glass-border-hover); }
+
+  .neon-text { color: var(--accent); text-shadow: 0 0 18px var(--accent-glow); }
+
+  .grid-bg {
+    background-image:
+      radial-gradient(circle at 18% 0%, var(--bg-grad-1), transparent 45%),
+      radial-gradient(circle at 82% 100%, var(--bg-grad-2), transparent 45%),
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: auto, auto, 36px 36px, 36px 36px;
+    transition: background 0.4s ease;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: linear-gradient(90deg, var(--accent-soft), rgba(96, 165, 250, 0.18));
+    height: 6px;
+    border-radius: 999px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent-glow);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent-glow);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+  }
+
+  .toggle-btn {
+    transition: all .2s ease;
+    color: var(--text-dim);
+    border: 1px solid var(--glass-border);
+  }
+  .toggle-btn.active {
+    background: linear-gradient(135deg, var(--accent-soft), rgba(96, 165, 250, 0.18));
+    color: var(--accent);
+    box-shadow: 0 0 18px var(--accent-glow);
+    border-color: var(--accent);
+  }
+  .toggle-btn:hover:not(.active) { color: var(--text); border-color: var(--glass-border-hover); }
+
+  .ticker-input, .num-input {
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--text);
+    letter-spacing: 0.12em;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    transition: border-color .2s ease, box-shadow .2s ease, background .4s ease;
+  }
+  .ticker-input:focus, .num-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent-2), var(--accent));
+    color: #06121b;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    box-shadow: 0 6px 24px var(--accent-glow);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 30px var(--accent-glow); }
+  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+
+  .btn-ghost {
+    border: 1px solid var(--glass-border);
+    background: var(--input-bg);
+    color: var(--text-dim);
+    transition: all .2s ease;
+  }
+  .btn-ghost:hover { color: var(--accent); border-color: var(--accent); }
+
+  .stat-pill {
+    background: var(--pill-bg);
+    border: 1px solid var(--pill-border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    color: var(--text-dim);
+  }
+
+  .chip {
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    padding: 4px 9px;
+    border-radius: 8px;
+    background: var(--pill-bg);
+    border: 1px solid var(--pill-border);
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: all .15s ease;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+  .chip.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 10px var(--accent-glow);
+  }
+
+  .palette-swatch {
+    height: 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: all .2s ease;
+    position: relative;
+  }
+  .palette-swatch:hover { transform: translateY(-1px); }
+  .palette-swatch.active {
+    border-color: var(--text);
+    box-shadow: 0 0 12px var(--accent-glow);
+  }
+  .palette-swatch .name {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: rgba(255,255,255,0.95);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+    font-weight: 600;
+  }
+
+  .loader {
+    width: 32px; height: 32px;
+    border: 3px solid var(--accent-soft);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .label { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--accent-soft); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+  .sidebar-scroll { max-height: calc(100vh - 110px); overflow-y: auto; padding-right: 4px; }
+
+  select.themed {
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    cursor: pointer;
+    transition: border-color .2s ease;
+  }
+  select.themed:focus { outline: none; border-color: var(--accent); }
+
+  .theme-toggle {
+    width: 56px; height: 28px;
+    border-radius: 999px;
+    background: var(--pill-bg);
+    border: 1px solid var(--pill-border);
+    position: relative;
+    cursor: pointer;
+    transition: all .25s ease;
+  }
+  .theme-toggle::after {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent-2), var(--accent));
+    box-shadow: 0 0 10px var(--accent-glow);
+    transition: transform .25s ease;
+  }
+  html[data-theme="light"] .theme-toggle::after { transform: translateX(28px); }
+
+  .icon-btn {
+    width: 32px; height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--pill-bg);
+    border: 1px solid var(--pill-border);
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: all .2s ease;
+  }
+  .icon-btn:hover { color: var(--accent); border-color: var(--accent); }
+</style>
+</head>
+<body class="min-h-screen grid-bg">
+
+<header class="px-6 py-4 flex items-center justify-between border-b" style="border-color: var(--header-border);">
+  <div class="flex items-center gap-3">
+    <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+         style="background:linear-gradient(135deg,var(--accent-2),var(--accent));box-shadow:0 0 24px var(--accent-glow);">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" style="color:#06121b;" fill="none" stroke="currentColor" stroke-width="2.6">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l4-6 5 3 4-7 5 8" />
+      </svg>
+    </div>
+    <div>
+      <div class="text-lg font-semibold tracking-wide">VOLATILITY <span class="neon-text">SURFACE</span></div>
+      <div class="text-[10px] uppercase tracking-[0.25em]" style="color:var(--text-faint);">Vikalp Thukral · Quant Lab · v2</div>
+    </div>
+  </div>
+
+  <div class="hidden md:flex items-center gap-3">
+    <div id="spot-pill" class="stat-pill">SPOT —</div>
+    <div id="contracts-pill" class="stat-pill">CONTRACTS —</div>
+    <div id="updated-pill" class="stat-pill">UPDATED —</div>
+    <div id="theme-toggle" class="theme-toggle ml-2" title="Toggle theme"></div>
+  </div>
+</header>
+
+<main class="p-5 grid grid-cols-12 gap-5">
+
+  <aside class="col-span-12 lg:col-span-3 space-y-4 sidebar-scroll">
+
+    <section class="glass rounded-2xl p-4">
+      <div class="label mb-2">Symbol</div>
+      <input id="ticker" type="text" value="SPY"
+             class="ticker-input w-full rounded-lg px-3 py-2.5 uppercase tracking-widest font-semibold text-lg" />
+      <button id="fetch-btn" class="btn-primary mt-2 w-full rounded-lg py-2 text-sm">FETCH / UPDATE</button>
+      <div id="status" class="text-[11px] mt-2 min-h-[16px]" style="color:var(--text-faint);"></div>
+    </section>
+
+    <section class="glass rounded-2xl p-4 space-y-3">
+      <div>
+        <div class="label mb-2">Option Type</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button data-type="calls" class="toggle-btn active rounded-lg py-1.5 text-xs font-semibold">CALLS</button>
+          <button data-type="puts"  class="toggle-btn rounded-lg py-1.5 text-xs font-semibold">PUTS</button>
+        </div>
+      </div>
+      <div>
+        <div class="label mb-2">Z-Axis Metric</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button data-z="iv"       class="toggle-btn active rounded-lg py-1.5 text-[11px] font-semibold">IMPLIED VOL</button>
+          <button data-z="variance" class="toggle-btn rounded-lg py-1.5 text-[11px] font-semibold">TOTAL VAR</button>
+          <button data-z="volume"   class="toggle-btn rounded-lg py-1.5 text-[11px] font-semibold">VOLUME</button>
+          <button data-z="oi"       class="toggle-btn rounded-lg py-1.5 text-[11px] font-semibold">OPEN INT</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="glass rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-2">
+        <div class="label">Days to Expiration</div>
+        <div class="text-[11px] mono" style="color:var(--accent);"><span id="dte-min-label">0</span>–<span id="dte-max-label">365</span>d</div>
+      </div>
+      <div class="space-y-2 mb-2">
+        <input id="dte-min" type="range" min="0" max="365" value="0" class="w-full" />
+        <input id="dte-max" type="range" min="0" max="365" value="365" class="w-full" />
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button class="chip dte-chip active" data-dte="all">ALL</button>
+        <button class="chip dte-chip" data-dte="0-30">0-30d</button>
+        <button class="chip dte-chip" data-dte="30-60">30-60d</button>
+        <button class="chip dte-chip" data-dte="60-90">60-90d</button>
+        <button class="chip dte-chip" data-dte="90-180">90-180d</button>
+        <button class="chip dte-chip" data-dte="180-9999">180d+</button>
+      </div>
+    </section>
+
+    <section class="glass rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-2">
+        <div class="label">Moneyness Filter</div>
+        <div class="text-[11px] mono" style="color:var(--accent);">±<span id="mny-label">20</span>%</div>
+      </div>
+      <input id="mny" type="range" min="2" max="50" value="20" class="w-full mb-2" />
+      <div class="flex flex-wrap gap-1.5">
+        <button class="chip mny-chip" data-mny="5">±5%</button>
+        <button class="chip mny-chip" data-mny="10">±10%</button>
+        <button class="chip mny-chip active" data-mny="20">±20%</button>
+        <button class="chip mny-chip" data-mny="35">±35%</button>
+        <button class="chip mny-chip" data-mny="50">±50%</button>
+      </div>
+    </section>
+
+    <section class="glass rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-2">
+        <div class="label">Surface Smoothing</div>
+        <div class="text-[11px] mono" style="color:var(--accent);"><span id="smooth-label">3</span>/5</div>
+      </div>
+      <input id="smooth" type="range" min="0" max="5" value="3" class="w-full" />
+      <div class="text-[10px] mt-1.5 leading-snug" style="color:var(--text-faint);">
+        Bilinear resample + Gaussian blur. 0 = raw mesh.
+      </div>
+    </section>
+
+    <section class="glass rounded-2xl p-4">
+      <div class="label mb-2">Color Palette</div>
+      <div id="palette-grid" class="grid grid-cols-2 gap-1.5"></div>
+    </section>
+
+    <section class="glass rounded-2xl p-4">
+      <div class="label mb-2">Camera</div>
+      <div class="grid grid-cols-4 gap-1.5">
+        <button data-cam="iso"  class="toggle-btn active rounded-lg py-1.5 text-[10px] font-semibold">ISO</button>
+        <button data-cam="top"  class="toggle-btn rounded-lg py-1.5 text-[10px] font-semibold">TOP</button>
+        <button data-cam="skew" class="toggle-btn rounded-lg py-1.5 text-[10px] font-semibold">SKEW</button>
+        <button data-cam="term" class="toggle-btn rounded-lg py-1.5 text-[10px] font-semibold">TERM</button>
+      </div>
+    </section>
+
+    <section class="glass rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-2">
+        <div class="label">Risk-Free Rate</div>
+        <div class="text-[10px]" style="color:var(--text-faint);">for Greeks</div>
+      </div>
+      <div class="flex gap-2">
+        <div class="flex-1 flex items-center num-input rounded-lg px-2.5 py-1.5">
+          <input id="rfr" type="number" value="4.30" step="0.05" min="0" max="20"
+                 class="bg-transparent border-0 outline-none w-full text-sm" style="color:var(--text);" />
+          <span class="text-xs" style="color:var(--text-faint);">%</span>
+        </div>
+        <button id="rfr-fetch" class="btn-ghost rounded-lg px-2 text-[10px] font-semibold">LIVE</button>
+      </div>
+      <div id="rfr-status" class="text-[10px] mt-1.5" style="color:var(--text-faint);">Manual override</div>
+    </section>
+
+    <section class="glass rounded-2xl p-4">
+      <div class="label mb-2">Export</div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="export-png" class="btn-ghost rounded-lg py-1.5 text-[11px] font-semibold">PNG</button>
+        <button id="export-csv" class="btn-ghost rounded-lg py-1.5 text-[11px] font-semibold">CSV</button>
+      </div>
+    </section>
+
+  </aside>
+
+  <section class="col-span-12 lg:col-span-9 space-y-4">
+
+    <div class="glass rounded-2xl p-4 h-[58vh] relative overflow-hidden">
+      <div id="plot" class="w-full h-full"></div>
+
+      <div id="overlay" class="absolute inset-0 hidden items-center justify-center flex-col gap-3 rounded-2xl"
+           style="background: rgba(0,0,0,0.55);">
+        <div class="loader"></div>
+        <div class="text-xs uppercase tracking-[0.2em]" style="color:var(--text-dim);">Fetching options chain…</div>
+      </div>
+
+      <div id="empty" class="absolute inset-0 flex items-center justify-center flex-col gap-3 pointer-events-none" style="color:var(--text-faint);">
+        <svg viewBox="0 0 24 24" class="w-14 h-14 opacity-30" fill="none" stroke="currentColor" stroke-width="1.4">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l4-6 5 3 4-7 5 8" />
+        </svg>
+        <div id="empty-text" class="text-xs uppercase tracking-[0.2em]">Load a ticker to begin</div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="glass rounded-2xl p-4 h-[20vh] min-h-[200px]">
+        <div class="flex items-center justify-between mb-1">
+          <div class="label">ATM Term Structure</div>
+          <div class="text-[10px]" style="color:var(--text-faint);">IV vs DTE</div>
+        </div>
+        <div id="term-plot" class="w-full" style="height:calc(100% - 18px);"></div>
+      </div>
+      <div class="glass rounded-2xl p-4 h-[20vh] min-h-[200px]">
+        <div class="flex items-center justify-between mb-1">
+          <div class="label">Volatility Skew</div>
+          <select id="skew-expiry" class="themed text-[10px]" style="padding:3px 8px;"></select>
+        </div>
+        <div id="skew-plot" class="w-full" style="height:calc(100% - 22px);"></div>
+      </div>
+    </div>
+
+  </section>
+
+</main>
+
+<footer class="px-6 py-4 text-center text-[10px] uppercase tracking-[0.25em]" style="color:var(--text-faint);">
+  Data via Yahoo Finance · Educational use only · vikalpthukral.com
+</footer>
+
+<script>
+const API_BASE = (() => {
+  const meta = document.querySelector('meta[name="api-base"]');
+  if (meta && meta.content && meta.content.trim()) return meta.content.trim().replace(/\/+$/, "");
+  const h = location.hostname;
+  if (h === "localhost" || h === "127.0.0.1" || h === "") return "http://127.0.0.1:8000";
+  return "https://api.vikalpthukral.com";
+})();
+
+const PALETTES = {
+  cyan:    { name: "CYAN",    accent: "#5eead4", accent2: "#38bdf8", glow: "rgba(94,234,212,0.5)",
+             scale: [[0,"#0c4a6e"],[0.25,"#0ea5e9"],[0.5,"#22d3ee"],[0.75,"#5eead4"],[1,"#f0fdfa"]] },
+  blue:    { name: "BLUE",    accent: "#60a5fa", accent2: "#818cf8", glow: "rgba(96,165,250,0.5)",
+             scale: [[0,"#1e1b4b"],[0.25,"#3730a3"],[0.5,"#4f46e5"],[0.75,"#60a5fa"],[1,"#dbeafe"]] },
+  pink:    { name: "PINK",    accent: "#f472b6", accent2: "#e879f9", glow: "rgba(244,114,182,0.5)",
+             scale: [[0,"#500724"],[0.25,"#9d174d"],[0.5,"#db2777"],[0.75,"#f472b6"],[1,"#fce7f3"]] },
+  orange:  { name: "ORANGE",  accent: "#fb923c", accent2: "#f97316", glow: "rgba(251,146,60,0.5)",
+             scale: [[0,"#431407"],[0.25,"#9a3412"],[0.5,"#ea580c"],[0.75,"#fb923c"],[1,"#ffedd5"]] },
+  green:   { name: "GREEN",   accent: "#4ade80", accent2: "#22c55e", glow: "rgba(74,222,128,0.5)",
+             scale: [[0,"#052e16"],[0.25,"#166534"],[0.5,"#16a34a"],[0.75,"#4ade80"],[1,"#dcfce7"]] },
+  amber:   { name: "AMBER",   accent: "#fbbf24", accent2: "#f59e0b", glow: "rgba(251,191,36,0.5)",
+             scale: [[0,"#1c1917"],[0.25,"#78350f"],[0.5,"#d97706"],[0.75,"#fbbf24"],[1,"#fef3c7"]] },
+  plasma:  { name: "PLASMA",  accent: "#e879f9", accent2: "#c026d3", glow: "rgba(232,121,249,0.5)", scale: "Plasma" },
+  viridis: { name: "VIRIDIS", accent: "#5eead4", accent2: "#22c55e", glow: "rgba(94,234,212,0.5)", scale: "Viridis" },
+  inferno: { name: "INFERNO", accent: "#fb923c", accent2: "#dc2626", glow: "rgba(251,146,60,0.5)", scale: "Inferno" },
+  turbo:   { name: "TURBO",   accent: "#60a5fa", accent2: "#22d3ee", glow: "rgba(96,165,250,0.5)", scale: "Turbo" },
+};
+
+const CAMERAS = {
+  iso:  { eye: { x: 1.6, y: 1.6, z: 1.0 } },
+  top:  { eye: { x: 0.01, y: 0.01, z: 2.4 }, up: { x: 0, y: 1, z: 0 } },
+  skew: { eye: { x: 0.02, y: -2.3, z: 0.4 } },
+  term: { eye: { x: 2.3, y: 0.02, z: 0.4 } },
+};
+
+const Z_METRICS = {
+  iv:       { label: "Implied Vol",     axis: "Implied Vol",   tickformat: ".0%", hover: "%{z:.2%}" },
+  variance: { label: "Total Variance",  axis: "Total Var σ²·T", tickformat: ".4f", hover: "%{z:.4f}" },
+  volume:   { label: "Volume",          axis: "Volume",        tickformat: ",d",  hover: "%{z:,.0f}" },
+  oi:       { label: "Open Interest",   axis: "Open Interest", tickformat: ",d",  hover: "%{z:,.0f}" },
+};
+
+const state = {
+  raw: null,
+  type: "calls",
+  zMetric: "iv",
+  dteMin: 0,
+  dteMax: 365,
+  mny: 20,
+  smooth: 3,
+  paletteKey: "cyan",
+  view: "iso",
+  theme: "dark",
+  rfr: 4.30,
+  selectedExpiry: null,
+};
+
+const el = id => document.getElementById(id);
+
+function applyTheme(theme) {
+  state.theme = theme;
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("vol-surface-theme", theme);
+  if (state.raw) { renderSurface(); renderMiniCharts(); }
+}
+
+function initTheme() {
+  const stored = localStorage.getItem("vol-surface-theme");
+  let theme;
+  if (stored === "dark" || stored === "light") theme = stored;
+  else theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  applyTheme(theme);
+}
+
+function applyPalette(key) {
+  state.paletteKey = key;
+  const p = PALETTES[key];
+  document.documentElement.style.setProperty("--accent", p.accent);
+  document.documentElement.style.setProperty("--accent-2", p.accent2);
+  document.documentElement.style.setProperty("--accent-glow", p.glow);
+  document.documentElement.style.setProperty("--accent-soft", p.glow.replace(/[\d.]+\)$/, "0.18)"));
+  document.querySelectorAll("[data-palette]").forEach(s => {
+    s.classList.toggle("active", s.dataset.palette === key);
+  });
+  localStorage.setItem("vol-surface-palette", key);
+  if (state.raw) { renderSurface(); renderMiniCharts(); }
+}
+
+function buildPaletteGrid() {
+  const grid = el("palette-grid");
+  grid.innerHTML = "";
+  for (const [key, p] of Object.entries(PALETTES)) {
+    const div = document.createElement("div");
+    div.className = "palette-swatch";
+    div.dataset.palette = key;
+    const stops = Array.isArray(p.scale)
+      ? p.scale.map(s => `${s[1]} ${(s[0] * 100).toFixed(0)}%`).join(", ")
+      : `${p.accent}, ${p.accent2}`;
+    div.style.background = `linear-gradient(90deg, ${stops})`;
+    div.innerHTML = `<span class="name">${p.name}</span>`;
+    div.addEventListener("click", () => applyPalette(key));
+    grid.appendChild(div);
+  }
+}
+
+function setOverlay(on) {
+  const o = el("overlay");
+  o.classList.toggle("hidden", !on);
+  o.classList.toggle("flex", on);
+}
+
+function showEmpty(text) {
+  el("empty").classList.remove("hidden");
+  el("empty-text").textContent = text;
+}
+function hideEmpty() { el("empty").classList.add("hidden"); }
+
+async function fetchData() {
+  const ticker = (el("ticker").value || "SPY").trim().toUpperCase();
+  el("ticker").value = ticker;
+  setOverlay(true);
+  hideEmpty();
+  el("fetch-btn").disabled = true;
+  el("status").textContent = "Connecting to backend…";
+
+  try {
+    const res = await fetch(`${API_BASE}/api/options/${ticker}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    state.raw = data;
+
+    const allDtes = [...data.calls, ...data.puts].map(o => o.dte);
+    const maxDte = Math.max(365, ...allDtes);
+    el("dte-min").max = maxDte;
+    el("dte-max").max = maxDte;
+    el("dte-min").value = 0;
+    el("dte-max").value = maxDte;
+    state.dteMin = 0;
+    state.dteMax = maxDte;
+    document.querySelectorAll(".dte-chip").forEach(c => c.classList.toggle("active", c.dataset.dte === "all"));
+    updateLabels();
+
+    const expirations = [...new Set(data.calls.map(o => o.expiration))].sort();
+    const sel = el("skew-expiry");
+    sel.innerHTML = "";
+    expirations.forEach(e => {
+      const opt = document.createElement("option");
+      opt.value = e;
+      const d = data.calls.find(o => o.expiration === e);
+      opt.textContent = `${e} (${d ? d.dte : "?"}d)`;
+      sel.appendChild(opt);
+    });
+    let chosen = expirations.find(e => {
+      const d = data.calls.find(o => o.expiration === e);
+      return d && d.dte >= 25;
+    }) || expirations[Math.floor(expirations.length / 3)] || expirations[0];
+    sel.value = chosen;
+    state.selectedExpiry = chosen;
+
+    el("spot-pill").textContent = `SPOT $${data.spot.toFixed(2)}`;
+    el("contracts-pill").textContent = `${data.calls.length + data.puts.length} CONTRACTS`;
+    const ts = new Date(data.fetched_at);
+    el("updated-pill").textContent = `${data.cached ? "CACHED" : "LIVE"} ${ts.toLocaleTimeString()}`;
+    el("status").textContent = data.cached ? "Loaded from server cache." : "Fresh chain loaded.";
+
+    renderSurface();
+    renderMiniCharts();
+  } catch (e) {
+    el("status").textContent = `Error: ${e.message}`;
+    showEmpty("Could not load data");
+  } finally {
+    setOverlay(false);
+    el("fetch-btn").disabled = false;
+  }
+}
+
+async function fetchRiskFreeRate() {
+  el("rfr-status").textContent = "Fetching ^IRX…";
+  try {
+    const res = await fetch(`${API_BASE}/api/risk-free-rate`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    state.rfr = data.ratePercent;
+    el("rfr").value = data.ratePercent.toFixed(3);
+    el("rfr-status").textContent = `${data.cached ? "Cached" : "Live"} from ^IRX`;
+  } catch (e) {
+    el("rfr-status").textContent = `Error: ${e.message}`;
+  }
+}
+
+function getMetricValue(o) {
+  switch (state.zMetric) {
+    case "iv":       return o.iv;
+    case "variance": return o.iv * o.iv * (o.dte / 365.0);
+    case "volume":   return o.volume;
+    case "oi":       return o.openInterest;
+  }
+}
+
+function bilinearResample(x, y, z, nx, ny) {
+  const xMin = x[0], xMax = x[x.length - 1];
+  const yMin = y[0], yMax = y[y.length - 1];
+  const xs = Array.from({ length: nx }, (_, i) => xMin + (xMax - xMin) * i / (nx - 1));
+  const ys = Array.from({ length: ny }, (_, i) => yMin + (yMax - yMin) * i / (ny - 1));
+  const Z = ys.map(yi => xs.map(xi => {
+    let i = 0;
+    while (i < x.length - 2 && x[i + 1] < xi) i++;
+    let j = 0;
+    while (j < y.length - 2 && y[j + 1] < yi) j++;
+    const x0 = x[i], x1 = x[i + 1];
+    const y0 = y[j], y1 = y[j + 1];
+    const tx = (x1 - x0) === 0 ? 0 : (xi - x0) / (x1 - x0);
+    const ty = (y1 - y0) === 0 ? 0 : (yi - y0) / (y1 - y0);
+    const z00 = z[j][i], z10 = z[j][i + 1];
+    const z01 = z[j + 1][i], z11 = z[j + 1][i + 1];
+    return (1 - tx) * (1 - ty) * z00 + tx * (1 - ty) * z10 + (1 - tx) * ty * z01 + tx * ty * z11;
+  }));
+  return { x: xs, y: ys, z: Z };
+}
+
+function gaussianBlur2D(z, sigma) {
+  if (sigma <= 0) return z;
+  const radius = Math.max(1, Math.ceil(sigma * 2));
+  const kernel = [];
+  let sum = 0;
+  for (let k = -radius; k <= radius; k++) {
+    const v = Math.exp(-(k * k) / (2 * sigma * sigma));
+    kernel.push(v); sum += v;
+  }
+  for (let k = 0; k < kernel.length; k++) kernel[k] /= sum;
+  const ny = z.length, nx = z[0].length;
+  const tmp = Array.from({ length: ny }, () => new Array(nx));
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      let acc = 0;
+      for (let k = -radius; k <= radius; k++) {
+        let ii = i + k;
+        if (ii < 0) ii = 0;
+        if (ii >= nx) ii = nx - 1;
+        acc += z[j][ii] * kernel[k + radius];
+      }
+      tmp[j][i] = acc;
+    }
+  }
+  const out = Array.from({ length: ny }, () => new Array(nx));
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      let acc = 0;
+      for (let k = -radius; k <= radius; k++) {
+        let jj = j + k;
+        if (jj < 0) jj = 0;
+        if (jj >= ny) jj = ny - 1;
+        acc += tmp[jj][i] * kernel[k + radius];
+      }
+      out[j][i] = acc;
+    }
+  }
+  return out;
+}
+
+function buildSurface() {
+  if (!state.raw) return null;
+  const spot = state.raw.spot;
+  const list = (state.type === "calls" ? state.raw.calls : state.raw.puts)
+    .filter(o => o.dte >= state.dteMin && o.dte <= state.dteMax)
+    .filter(o => Math.abs(o.strike / spot - 1) * 100 <= state.mny);
+
+  if (list.length < 6) return null;
+
+  const dteSet    = [...new Set(list.map(o => o.dte))].sort((a, b) => a - b);
+  const strikeSet = [...new Set(list.map(o => o.strike))].sort((a, b) => a - b);
+
+  const map = {};
+  for (const o of list) {
+    const key = `${o.dte}|${o.strike}`;
+    if (!map[key]) map[key] = [];
+    map[key].push(getMetricValue(o));
+  }
+
+  const Z = dteSet.map(dte => strikeSet.map(strike => {
+    const arr = map[`${dte}|${strike}`];
+    if (!arr) return null;
+    return arr.reduce((s, v) => s + v, 0) / arr.length;
+  }));
+
+  for (let i = 0; i < Z.length; i++) {
+    const row = Z[i];
+    let lastIdx = -1, lastVal = null;
+    for (let j = 0; j < row.length; j++) {
+      if (row[j] != null) {
+        if (lastIdx >= 0 && j - lastIdx > 1) {
+          const step = (row[j] - lastVal) / (j - lastIdx);
+          for (let k = lastIdx + 1; k < j; k++) row[k] = lastVal + step * (k - lastIdx);
+        }
+        lastIdx = j; lastVal = row[j];
+      }
+    }
+    if (lastIdx >= 0) {
+      for (let j = 0; j < lastIdx; j++) if (row[j] == null) row[j] = row[lastIdx];
+      for (let j = lastIdx + 1; j < row.length; j++) if (row[j] == null) row[j] = lastVal;
+    }
+  }
+  for (let j = 0; j < strikeSet.length; j++) {
+    let lastI = -1, lastV = null;
+    for (let i = 0; i < dteSet.length; i++) {
+      if (Z[i][j] != null) {
+        if (lastI >= 0 && i - lastI > 1) {
+          const step = (Z[i][j] - lastV) / (i - lastI);
+          for (let k = lastI + 1; k < i; k++) Z[k][j] = lastV + step * (k - lastI);
+        }
+        lastI = i; lastV = Z[i][j];
+      }
+    }
+  }
+
+  let xs = strikeSet, ys = dteSet, zs = Z;
+  if (state.smooth > 0) {
+    const nx = Math.min(120, Math.max(40, strikeSet.length * 2 + state.smooth * 8));
+    const ny = Math.min(80,  Math.max(30, dteSet.length * 2 + state.smooth * 6));
+    const r = bilinearResample(xs, ys, zs, nx, ny);
+    xs = r.x; ys = r.y; zs = r.z;
+    const sigma = state.smooth * 0.7;
+    zs = gaussianBlur2D(zs, sigma);
+  }
+
+  return { x: xs, y: ys, z: zs };
+}
+
+function getPlotlyTheme() {
+  const css = getComputedStyle(document.documentElement);
+  return {
+    paper_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor:  "rgba(0,0,0,0)",
+    font: { color: css.getPropertyValue("--plotly-axis").trim(), family: "Inter, system-ui, sans-serif" },
+    axisColor: css.getPropertyValue("--plotly-axis").trim(),
+    axisTitleColor: css.getPropertyValue("--plotly-axis-title").trim(),
+    grid: css.getPropertyValue("--plotly-grid").trim(),
+    zero: css.getPropertyValue("--plotly-zero").trim(),
+  };
+}
+
+function renderSurface() {
+  const surface = buildSurface();
+  if (!surface) {
+    Plotly.purge(el("plot"));
+    showEmpty("Not enough data after filtering");
+    return;
+  }
+  hideEmpty();
+
+  const palette = PALETTES[state.paletteKey];
+  const t = getPlotlyTheme();
+  const m = Z_METRICS[state.zMetric];
+
+  const data = [{
+    type: "surface",
+    x: surface.x,
+    y: surface.y,
+    z: surface.z,
+    colorscale: palette.scale,
+    contours: {
+      z: {
+        show: state.smooth <= 2,
+        usecolormap: true,
+        highlightcolor: palette.accent,
+        project: { z: true },
+        width: 2,
+      },
+    },
+    lighting: { ambient: 0.55, diffuse: 0.85, specular: 0.4, roughness: 0.6, fresnel: 0.2 },
+    lightposition: { x: 100, y: 200, z: 200 },
+    showscale: true,
+    colorbar: {
+      title: { text: m.axis, font: { color: t.axisTitleColor, size: 11 } },
+      tickfont: { color: t.axisColor, size: 10, family: "JetBrains Mono" },
+      tickformat: m.tickformat,
+      thickness: 12,
+      len: 0.7,
+      outlinewidth: 0,
+    },
+    hovertemplate: `Strike: %{x:.2f}<br>DTE: %{y:.0f}d<br>${m.label}: ${m.hover}<extra></extra>`,
+  }];
+
+  const axisStyle = {
+    color: t.axisColor,
+    gridcolor: t.grid,
+    zerolinecolor: t.zero,
+    showbackground: false,
+    titlefont: { size: 11, color: t.axisTitleColor, family: "Inter" },
+    tickfont: { size: 10, color: t.axisColor, family: "JetBrains Mono" },
+  };
+
+  const layout = {
+    paper_bgcolor: t.paper_bgcolor,
+    plot_bgcolor:  t.plot_bgcolor,
+    margin: { l: 0, r: 0, t: 10, b: 0 },
+    font: t.font,
+    scene: {
+      bgcolor: "rgba(0,0,0,0)",
+      camera: CAMERAS[state.view],
+      xaxis: { title: "Strike Price", ...axisStyle },
+      yaxis: { title: "Days to Expiry", ...axisStyle },
+      zaxis: { title: m.axis, ...axisStyle, tickformat: m.tickformat },
+      aspectmode: "manual",
+      aspectratio: { x: 1.4, y: 1.2, z: 0.85 },
+    },
+  };
+
+  Plotly.react(el("plot"), data, layout, { displayModeBar: false, responsive: true });
+}
+
+function buildAtmTermStructure() {
+  if (!state.raw) return null;
+  const spot = state.raw.spot;
+  const list = state.type === "calls" ? state.raw.calls : state.raw.puts;
+  const byDte = {};
+  for (const o of list) {
+    const dist = Math.abs(o.strike / spot - 1);
+    if (!byDte[o.dte] || dist < byDte[o.dte].dist) {
+      byDte[o.dte] = { dist, iv: o.iv, strike: o.strike };
+    }
+  }
+  const dtes = Object.keys(byDte).map(Number).sort((a, b) => a - b);
+  if (dtes.length === 0) return null;
+  return { x: dtes, y: dtes.map(d => byDte[d].iv) };
+}
+
+function buildSkew(expiry) {
+  if (!state.raw || !expiry) return null;
+  const spot = state.raw.spot;
+  const list = (state.type === "calls" ? state.raw.calls : state.raw.puts)
+    .filter(o => o.expiration === expiry)
+    .filter(o => Math.abs(o.strike / spot - 1) * 100 <= state.mny)
+    .sort((a, b) => a.strike - b.strike);
+  if (list.length < 2) return null;
+  return { x: list.map(o => o.strike), y: list.map(o => o.iv) };
+}
+
+function renderMiniCharts() {
+  const palette = PALETTES[state.paletteKey];
+  const t = getPlotlyTheme();
+  const baseAxis = {
+    color: t.axisColor,
+    gridcolor: t.grid,
+    zerolinecolor: t.zero,
+    titlefont: { size: 9, color: t.axisTitleColor, family: "Inter" },
+    tickfont: { size: 9, color: t.axisColor, family: "JetBrains Mono" },
+  };
+  const baseLayout = {
+    paper_bgcolor: t.paper_bgcolor,
+    plot_bgcolor:  t.plot_bgcolor,
+    margin: { l: 38, r: 8, t: 6, b: 28 },
+    font: t.font,
+    showlegend: false,
+  };
+
+  const term = buildAtmTermStructure();
+  if (term) {
+    const trace = {
+      x: term.x, y: term.y,
+      type: "scatter", mode: "lines+markers",
+      line: { color: palette.accent, width: 2.5, shape: "spline", smoothing: 1.0 },
+      marker: { color: palette.accent, size: 5, line: { color: palette.accent2, width: 1 } },
+      hovertemplate: "DTE %{x}d<br>IV %{y:.2%}<extra></extra>",
+      fill: "tozeroy",
+      fillcolor: palette.glow.replace(/[\d.]+\)$/, "0.10)"),
+    };
+    Plotly.react(el("term-plot"), [trace], {
+      ...baseLayout,
+      xaxis: { title: "DTE", ...baseAxis },
+      yaxis: { title: "IV", tickformat: ".0%", ...baseAxis },
+    }, { displayModeBar: false, responsive: true });
+  } else {
+    Plotly.purge(el("term-plot"));
+  }
+
+  const skew = buildSkew(state.selectedExpiry);
+  if (skew) {
+    const trace = {
+      x: skew.x, y: skew.y,
+      type: "scatter", mode: "lines+markers",
+      line: { color: palette.accent2, width: 2.5, shape: "spline", smoothing: 1.0 },
+      marker: { color: palette.accent2, size: 5, line: { color: palette.accent, width: 1 } },
+      hovertemplate: "Strike %{x}<br>IV %{y:.2%}<extra></extra>",
+      fill: "tozeroy",
+      fillcolor: palette.glow.replace(/[\d.]+\)$/, "0.10)"),
+    };
+    const spotLine = state.raw ? {
+      type: "line",
+      x0: state.raw.spot, x1: state.raw.spot,
+      y0: 0, y1: 1,
+      yref: "paper",
+      line: { color: palette.accent, width: 1, dash: "dot" },
+    } : null;
+    Plotly.react(el("skew-plot"), [trace], {
+      ...baseLayout,
+      xaxis: { title: "Strike", ...baseAxis },
+      yaxis: { title: "IV", tickformat: ".0%", ...baseAxis },
+      shapes: spotLine ? [spotLine] : [],
+    }, { displayModeBar: false, responsive: true });
+  } else {
+    Plotly.purge(el("skew-plot"));
+  }
+}
+
+function exportPng() {
+  if (!state.raw) return;
+  Plotly.downloadImage(el("plot"), {
+    format: "png",
+    filename: `${state.raw.ticker}_vol_surface_${new Date().toISOString().slice(0,10)}`,
+    width: 1920,
+    height: 1080,
+  });
+}
+
+function exportCsv() {
+  if (!state.raw) return;
+  const list = state.type === "calls" ? state.raw.calls : state.raw.puts;
+  const headers = ["expiration", "dte", "strike", "iv", "volume", "openInterest", "bid", "ask", "mid"];
+  const lines = [headers.join(",")];
+  for (const o of list) lines.push(headers.map(h => o[h] ?? "").join(","));
+  const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${state.raw.ticker}_${state.type}_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function updateLabels() {
+  el("dte-min-label").textContent = state.dteMin;
+  el("dte-max-label").textContent = state.dteMax;
+  el("mny-label").textContent     = state.mny;
+  el("smooth-label").textContent  = state.smooth;
+}
+
+function syncDteChips() {
+  document.querySelectorAll(".dte-chip").forEach(c => {
+    const r = c.dataset.dte;
+    let active = false;
+    if (r === "all") {
+      active = state.dteMin === 0 && state.dteMax === parseInt(el("dte-max").max);
+    } else {
+      const [lo, hi] = r.split("-").map(Number);
+      active = state.dteMin === lo && state.dteMax === hi;
+    }
+    c.classList.toggle("active", active);
+  });
+}
+
+el("fetch-btn").addEventListener("click", fetchData);
+el("ticker").addEventListener("keydown", e => { if (e.key === "Enter") fetchData(); });
+
+document.querySelectorAll("[data-type]").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("[data-type]").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    state.type = b.dataset.type;
+    renderSurface();
+    renderMiniCharts();
+  });
+});
+
+document.querySelectorAll("[data-z]").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("[data-z]").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    state.zMetric = b.dataset.z;
+    renderSurface();
+  });
+});
+
+el("dte-min").addEventListener("input", () => {
+  let lo = +el("dte-min").value, hi = +el("dte-max").value;
+  if (lo > hi) lo = hi;
+  state.dteMin = lo;
+  el("dte-min").value = lo;
+  updateLabels();
+  syncDteChips();
+  renderSurface();
+});
+el("dte-max").addEventListener("input", () => {
+  let lo = +el("dte-min").value, hi = +el("dte-max").value;
+  if (hi < lo) hi = lo;
+  state.dteMax = hi;
+  el("dte-max").value = hi;
+  updateLabels();
+  syncDteChips();
+  renderSurface();
+});
+
+document.querySelectorAll(".dte-chip").forEach(c => {
+  c.addEventListener("click", () => {
+    const r = c.dataset.dte;
+    if (r === "all") {
+      state.dteMin = 0;
+      state.dteMax = parseInt(el("dte-max").max);
+    } else {
+      const [lo, hi] = r.split("-").map(Number);
+      state.dteMin = lo;
+      state.dteMax = hi;
+    }
+    el("dte-min").value = state.dteMin;
+    el("dte-max").value = state.dteMax;
+    updateLabels();
+    syncDteChips();
+    renderSurface();
+  });
+});
+
+el("mny").addEventListener("input", () => {
+  state.mny = +el("mny").value;
+  document.querySelectorAll(".mny-chip").forEach(c => c.classList.toggle("active", +c.dataset.mny === state.mny));
+  updateLabels();
+  renderSurface();
+  renderMiniCharts();
+});
+document.querySelectorAll(".mny-chip").forEach(c => {
+  c.addEventListener("click", () => {
+    state.mny = +c.dataset.mny;
+    el("mny").value = state.mny;
+    document.querySelectorAll(".mny-chip").forEach(x => x.classList.toggle("active", x === c));
+    updateLabels();
+    renderSurface();
+    renderMiniCharts();
+  });
+});
+
+el("smooth").addEventListener("input", () => {
+  state.smooth = +el("smooth").value;
+  updateLabels();
+  renderSurface();
+});
+
+document.querySelectorAll("[data-cam]").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("[data-cam]").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    state.view = b.dataset.cam;
+    renderSurface();
+  });
+});
+
+el("skew-expiry").addEventListener("change", () => {
+  state.selectedExpiry = el("skew-expiry").value;
+  renderMiniCharts();
+});
+
+el("rfr").addEventListener("input", () => {
+  state.rfr = +el("rfr").value;
+  el("rfr-status").textContent = "Manual override";
+});
+el("rfr-fetch").addEventListener("click", fetchRiskFreeRate);
+
+el("export-png").addEventListener("click", exportPng);
+el("export-csv").addEventListener("click", exportCsv);
+
+el("theme-toggle").addEventListener("click", () => {
+  applyTheme(state.theme === "dark" ? "light" : "dark");
+});
+
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => {
+  if (!localStorage.getItem("vol-surface-theme")) applyTheme(e.matches ? "dark" : "light");
+});
+
+window.addEventListener("resize", () => {
+  if (state.raw) {
+    Plotly.Plots.resize(el("plot"));
+    Plotly.Plots.resize(el("term-plot"));
+    Plotly.Plots.resize(el("skew-plot"));
+  }
+});
+
+initTheme();
+buildPaletteGrid();
+const storedPalette = localStorage.getItem("vol-surface-palette");
+applyPalette(storedPalette && PALETTES[storedPalette] ? storedPalette : "cyan");
+updateLabels();
+</script>
+</body>
+</html>
