@@ -1,57 +1,63 @@
-app = "vol-surface-api-weculp"
-primary_region = "iad"
+# fly.toml app configuration file for vol-surface-api-weculp
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
+
+app = 'vol-surface-api-weculp'
+primary_region = 'iad'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
 [env]
-  PORT = "8080"
-  HOST = "0.0.0.0"
-  ALLOWED_ORIGINS = "https://www.vikalpthukral.com,https://vikalpthukral.com"
+  ALLOWED_ORIGINS = 'https://www.vikalpthukral.com,https://vikalpthukral.com,https://vikalpthukral.github.io,https://weculp.github.io,http://localhost:5173,http://127.0.0.1:5173'
+  HOST = '0.0.0.0'
+  PORT = '8080'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "stop"
+  auto_stop_machines = 'stop'
   auto_start_machines = true
   min_machines_running = 0
-  processes = ["app"]
+  processes = ['app']
 
   [http_service.concurrency]
-    type = "requests"
+    type = 'requests'
     hard_limit = 200
     soft_limit = 150
 
-[[vm]]
-  size = "shared-cpu-1x"
-  memory = "512mb"
-  cpu_kind = "shared"
-  cpus = 1
-
 [[services]]
-  protocol = "tcp"
+  protocol = 'tcp'
   internal_port = 8080
 
   [[services.ports]]
     port = 80
-    handlers = ["http"]
+    handlers = ['http']
     force_https = true
 
   [[services.ports]]
     port = 443
-    handlers = ["tls", "http"]
+    handlers = ['tls', 'http']
 
   [[services.tcp_checks]]
-    interval = "30s"
-    timeout = "5s"
-    grace_period = "15s"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '15s'
 
 [checks]
   [checks.health]
-    grace_period = "15s"
-    interval = "30s"
-    method = "GET"
-    path = "/"
     port = 8080
-    timeout = "5s"
-    type = "http"
+    type = 'http'
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '15s'
+    method = 'GET'
+    path = '/'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'
+  cpu_kind = 'shared'
+  cpus = 1
+  memory_mb = 512

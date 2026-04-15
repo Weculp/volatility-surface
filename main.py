@@ -1,24 +1,28 @@
 """
-Volatility Surface API
-----------------------
-Lightweight FastAPI backend that fetches options-chain data from Yahoo Finance
-via yfinance, cleans it, caches it for ten minutes, and exposes it as JSON for
-the standalone Volatility Surface frontend.
+Volatility Surface & Risk API
+------------------------------
+FastAPI backend serving Yahoo Finance data for the Volatility Surface
+Visualizer and the Risk Management Dashboard.
 
 Endpoints:
-    GET /                       Health check
-    GET /api/options/{ticker}   Options chain payload (calls + puts)
-    GET /api/risk-free-rate     Live 13-week T-bill yield (^IRX) as decimal
+    GET /                        Health check
+    GET /api/options/{ticker}    Options chain payload (calls + puts)
+    GET /api/risk-free-rate      Live 13-week T-bill yield (^IRX) as decimal
+    GET /api/risk-metrics        Portfolio risk metrics (VaR, ES, MDD, etc.)
 """
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import time
 from typing import Any, Dict
 
+import numpy as np
+import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import yfinance as yf
+
+import risk_engine
 
 try:
     from curl_cffi import requests as curl_requests
@@ -249,6 +253,312 @@ def get_risk_free_rate():
         raise HTTPException(status_code=502, detail=f"Risk-free rate fetch failed: {e}")
 
     _store_cache("__rfr__", payload)
+    return {"cached": False, **payload}
+
+
+def _fetch_stress_prices(ticker_list: list) -> pd.DataFrame:
+    """
+    Pull a longer price history (going back to 1985 if available) to support
+    historical stress-test scenarios that predate the user's lookback window.
+    Returns the raw Close-price DataFrame joined across tickers.
+    """
+    prices = {}
+    for ticker in ticker_list:
+        try:
+            tk = _make_ticker(ticker)
+            hist = tk.history(period="max")
+            if not hist.empty:
+                prices[ticker] = hist["Close"]
+        except Exception:
+            continue
+    if not prices:
+        return pd.DataFrame()
+    return pd.DataFrame(prices).dropna(how="all")
+
+
+def _compute_risk_metrics(ticker_list: list, weight_list: list, lookback: int) -> dict:
+    """
+    Fetch historical prices and compute the full risk payload.
+
+    Produces a nested dict consumed by the Risk Dashboard frontend tabs.
+    """
+    weight_arr = np.array(weight_list, dtype=np.float64)
+
+    calendar_days = int(lookback * 365 / 252 * 1.15) + 30
+    end_date = datetime.now(timezone.utc)
+    start_date = end_date - timedelta(days=calendar_days)
+
+    prices_full = {}  # full history per ticker for stress tests
+    prices = {}
+    for ticker in ticker_list:
+        tk = _make_ticker(ticker)
+        try:
+            hist_full = tk.history(period="max")
+        except Exception:
+            hist_full = pd.DataFrame()
+        if not hist_full.empty:
+            prices_full[ticker] = hist_full["Close"]
+
+        hist = tk.history(
+            start=start_date.strftime("%Y-%m-%d"),
+            end=end_date.strftime("%Y-%m-%d"),
+        )
+        if hist.empty:
+            raise ValueError(f"No price data for '{ticker}'.")
+        prices[ticker] = hist["Close"]
+
+    prices_df = pd.DataFrame(prices).dropna()
+    if len(prices_df) < 30:
+        raise ValueError("Insufficient overlapping price data for the given tickers.")
+
+    if len(prices_df) > lookback + 1:
+        prices_df = prices_df.tail(lookback + 1)
+
+    returns_df = prices_df.pct_change().dropna()
+    actual_lookback = len(returns_df)
+
+    if len(ticker_list) == 1:
+        port_returns = returns_df.iloc[:, 0].values.astype(np.float64)
+    else:
+        port_returns = (returns_df.values @ weight_arr).astype(np.float64)
+
+    # ==================================================================
+    # Core metrics (quick, used on Overview tab)
+    # ==================================================================
+    var_90 = float(np.percentile(port_returns, 10))
+    var_95 = float(np.percentile(port_returns, 5))
+    var_99 = float(np.percentile(port_returns, 1))
+
+    es_90 = float(np.mean(port_returns[port_returns <= var_90])) if (port_returns <= var_90).any() else var_90
+    es_95 = float(np.mean(port_returns[port_returns <= var_95])) if (port_returns <= var_95).any() else var_95
+    es_99 = float(np.mean(port_returns[port_returns <= var_99])) if (port_returns <= var_99).any() else var_99
+
+    cum_returns = np.cumprod(1 + port_returns)
+    running_max = np.maximum.accumulate(cum_returns)
+    drawdown = (cum_returns - running_max) / running_max
+    max_dd = float(np.min(drawdown))
+
+    mdd_end_idx = int(np.argmin(drawdown))
+    mdd_start_idx = (
+        int(np.argmax(cum_returns[: mdd_end_idx + 1])) if mdd_end_idx > 0 else 0
+    )
+
+    ann_vol = float(np.std(port_returns, ddof=1) * np.sqrt(252))
+    ann_return = float(cum_returns[-1] ** (252 / actual_lookback) - 1)
+
+    try:
+        rfr_cached = _get_cached("__rfr__", ttl=RFR_CACHE_TTL_SECONDS)
+        if rfr_cached:
+            rfr = rfr_cached["rate"]
+        else:
+            rfr_data = _fetch_risk_free_rate()
+            _store_cache("__rfr__", rfr_data)
+            rfr = rfr_data["rate"]
+    except Exception:
+        rfr = 0.045
+
+    sharpe = float((ann_return - rfr) / ann_vol) if ann_vol > 1e-10 else 0.0
+    skewness = float(pd.Series(port_returns).skew()) if len(port_returns) > 2 else 0.0
+    excess_kurt = float(pd.Series(port_returns).kurtosis()) if len(port_returns) > 3 else 0.0
+
+    rolling_vol = pd.Series(port_returns).rolling(30).std() * np.sqrt(252)
+    rolling_sharpe = _rolling_sharpe(port_returns, window=90, rfr=rfr)
+
+    dates = returns_df.index.strftime("%Y-%m-%d").tolist()
+
+    # ==================================================================
+    # Advanced analytics (risk_engine)
+    # ==================================================================
+    garch_fit = risk_engine.fit_gjr_garch(port_returns)
+
+    var_matrix = risk_engine.multi_horizon_var_matrix(
+        port_returns,
+        confidences=(0.10, 0.05, 0.01),
+        garch_fit=garch_fit,
+    )
+
+    vol_models = risk_engine.volatility_model_series(port_returns, garch_fit)
+
+    ratios = risk_engine.performance_ratios(
+        port_returns, rfr, ann_return, ann_vol, max_dd,
+    )
+
+    dd_analytics = risk_engine.drawdown_analytics(port_returns, dates)
+
+    decomposition = risk_engine.portfolio_decomposition(returns_df, weight_arr, alpha=0.05)
+
+    # Backtest at 95% and 99% using the historical VaR level
+    backtest_95 = risk_engine.backtest_var(port_returns, var_95, 0.05)
+    backtest_99 = risk_engine.backtest_var(port_returns, var_99, 0.01)
+
+    qq = risk_engine.qq_plot_data(port_returns)
+    jb = risk_engine.jarque_bera(port_returns)
+    hill = risk_engine.hill_tail_index(port_returns)
+
+    # Stress scenarios use FULL historical prices, weighted by portfolio
+    stress_prices_df = pd.DataFrame(prices_full).dropna(how="all") if prices_full else pd.DataFrame()
+    if not stress_prices_df.empty:
+        # Align column order with ticker_list; fill missing cols with NaN
+        for t in ticker_list:
+            if t not in stress_prices_df.columns:
+                stress_prices_df[t] = np.nan
+        stress_prices_df = stress_prices_df[ticker_list].dropna(how="any")
+        stress_results = risk_engine.stress_test_scenarios(stress_prices_df, weight_arr)
+    else:
+        stress_results = []
+
+    monte_carlo = risk_engine.monte_carlo_garch_fan(
+        port_returns, garch_fit, n_paths=1000, horizon=252,
+    )
+
+    # Worst / Best days table
+    order = np.argsort(port_returns)
+    worst_n = min(10, len(order))
+    best_n = min(10, len(order))
+    worst_days = [
+        {
+            "date": dates[int(i)],
+            "return": round(float(port_returns[int(i)]), 6),
+        }
+        for i in order[:worst_n]
+    ]
+    best_days = [
+        {
+            "date": dates[int(i)],
+            "return": round(float(port_returns[int(i)]), 6),
+        }
+        for i in order[-best_n:][::-1]
+    ]
+
+    return {
+        "tickers": ticker_list,
+        "weights": weight_arr.tolist(),
+        "lookback": actual_lookback,
+        "risk_free_rate": round(rfr, 6),
+        "metrics": {
+            "var_90": round(var_90, 6),
+            "var_95": round(var_95, 6),
+            "var_99": round(var_99, 6),
+            "es_90": round(es_90, 6),
+            "es_95": round(es_95, 6),
+            "es_99": round(es_99, 6),
+            "max_drawdown": round(max_dd, 6),
+            "max_drawdown_start": dates[mdd_start_idx] if dates else None,
+            "max_drawdown_end": dates[mdd_end_idx] if dates else None,
+            "annualized_volatility": round(ann_vol, 6),
+            "annualized_return": round(ann_return, 6),
+            "sharpe_ratio": round(sharpe, 4),
+            "skewness": round(skewness, 4),
+            "kurtosis": round(excess_kurt, 4),
+            **ratios,  # sortino, calmar, ulcer_*, omega_0, pain_*, gain_to_pain, tail_ratio, downside_deviation
+        },
+        "timeseries": {
+            "dates": dates,
+            "daily_returns": [round(float(r), 8) for r in port_returns],
+            "cumulative_returns": [round(float(r), 6) for r in cum_returns],
+            "drawdown": [round(float(r), 6) for r in drawdown],
+            "rolling_volatility_30d": [
+                None if (v is None or np.isnan(v)) else round(float(v), 6)
+                for v in rolling_vol.tolist()
+            ],
+            "rolling_sharpe_90d": rolling_sharpe,
+        },
+        "var_matrix": var_matrix,
+        "volatility_models": vol_models,
+        "drawdown_analytics": dd_analytics,
+        "decomposition": decomposition,
+        "backtest": {
+            "var_95": backtest_95,
+            "var_99": backtest_99,
+        },
+        "diagnostics": {
+            "qq_plot": qq,
+            "jarque_bera": jb,
+            "hill_tail_index": hill,
+        },
+        "stress_test": stress_results,
+        "monte_carlo": monte_carlo,
+        "extremes": {
+            "worst_days": worst_days,
+            "best_days": best_days,
+        },
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _rolling_sharpe(returns: np.ndarray, window: int, rfr: float) -> list:
+    """Rolling annualized Sharpe ratio over a trailing `window`-day window."""
+    if len(returns) < window:
+        return [None] * len(returns)
+    s = pd.Series(returns)
+    daily_rfr = (1.0 + rfr) ** (1.0 / 252.0) - 1.0
+    mean = s.rolling(window).mean()
+    std = s.rolling(window).std()
+    sharpe = ((mean - daily_rfr) / std) * np.sqrt(252)
+    return [
+        None if (pd.isna(v) or not np.isfinite(v)) else round(float(v), 4)
+        for v in sharpe.tolist()
+    ]
+
+
+@app.get("/api/risk-metrics")
+def get_risk_metrics(
+    tickers: str = "SPY", weights: str = "1.0", lookback: int = 252
+):
+    """
+    Compute portfolio risk metrics for one or more tickers.
+
+    Query params:
+        tickers: comma-separated ticker symbols (e.g. "SPY,QQQ,IWM")
+        weights: comma-separated portfolio weights (e.g. "0.5,0.3,0.2")
+        lookback: number of trading days (default 252 ~ 1 year)
+    """
+    ticker_list = [t.strip().upper() for t in tickers.split(",") if t.strip()]
+    try:
+        weight_list = [float(w.strip()) for w in weights.split(",") if w.strip()]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid weight values.")
+
+    if not ticker_list:
+        raise HTTPException(status_code=400, detail="At least one ticker required.")
+    if len(ticker_list) != len(weight_list):
+        raise HTTPException(
+            status_code=400,
+            detail="Number of tickers must match number of weights.",
+        )
+    if lookback < 30:
+        raise HTTPException(
+            status_code=400, detail="Lookback must be at least 30 trading days."
+        )
+    if lookback > 5040:
+        raise HTTPException(
+            status_code=400,
+            detail="Lookback cannot exceed 5040 trading days (~20 years).",
+        )
+
+    total_w = sum(weight_list)
+    if total_w <= 0:
+        raise HTTPException(
+            status_code=400, detail="Weights must sum to a positive number."
+        )
+    weight_list = [w / total_w for w in weight_list]
+
+    cache_key = (
+        f"risk_{'_'.join(ticker_list)}"
+        f"_{'_'.join(f'{w:.4f}' for w in weight_list)}_{lookback}"
+    )
+    cached = _get_cached(cache_key)
+    if cached is not None:
+        return {"cached": True, **cached}
+
+    try:
+        payload = _compute_risk_metrics(ticker_list, weight_list, lookback)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Calculation error: {e}")
+
+    _store_cache(cache_key, payload)
     return {"cached": False, **payload}
 
 

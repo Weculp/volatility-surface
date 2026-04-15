@@ -17,6 +17,7 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY main.py .
+COPY risk_engine.py .
 
 RUN useradd --create-home --shell /bin/bash app \
     && chown -R app:app /app
